@@ -25,7 +25,15 @@
   <link rel="icon" type="image/png" href="img/web/favicon.png">
   <link rel="apple-touch-icon" href="img/web/apple-touch-icon.png">
 
-  <script>document.documentElement.classList.add("js");</script>
+  <script>
+    document.documentElement.classList.add("js");
+    /* Safety net: sections start hidden and are revealed by js/script.js. If that
+       script is blocked (e.g. by a corporate web filter) or fails, show everything
+       after 2.5s instead of leaving the page blank. */
+    setTimeout(function () {
+      if (!window.__siteScriptReady) document.documentElement.classList.remove("js");
+    }, 2500);
+  </script>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -445,7 +453,7 @@
         </li>
         <li class="timeline__item">
           <span class="logo-tile"><img src="img/web/swiftsift-logo.png" alt="SwiftSift" width="40" height="40" loading="lazy"></span>
-          <div><h3>Chief Software Engineer / Consultant</h3><p>SwiftSift, Inc. <span aria-hidden="true">·</span> Jan 2026 – Present</p></div>
+          <div><h3>Chief Software Engineer / Consultant</h3><p>SwiftSift, Inc. <span aria-hidden="true">·</span> Jan 2026 – Sep 2026</p></div>
         </li>
         <li class="timeline__item">
           <span class="logo-tile logo-tile--wide"><img src="img/web/uncc.png" alt="UNC Charlotte" width="78" height="40" loading="lazy"></span>
@@ -588,11 +596,11 @@
   <p class="eyebrow">Featured Project · Mobile</p>
   <h2 id="detailTitle">SwiftSift Mobile</h2>
   <p>SwiftSift is a group-planning mobile app that helps friends decide what to do together, combining group chat, local discovery, and location-based recommendations in one place.</p>
-  <h3>My role — Chief Software Engineer / Consultant (Jan 2026 – Present)</h3>
+  <h3>My role — Chief Software Engineer / Consultant (Jan 2026 – Sep 2026)</h3>
   <ul>
     <li>Led the transfer of application source code, repositories, technical documentation, and engineering ownership from an external vendor to an internal team.</li>
     <li>Reviewed and restructured application code to improve maintainability, security, and scalability; identified and addressed pre-launch vulnerabilities.</li>
-    <li>Partner with the founders on system architecture, UI/UX priorities, integrations, and delivery planning.</li>
+    <li>Partnered with the founders on system architecture, UI/UX priorities, integrations, and delivery planning.</li>
   </ul>
   <ul class="chips"><li>Flutter</li><li>Firebase</li><li>Mobile</li><li>Security review</li></ul>
   <div class="detail-actions">
@@ -748,11 +756,11 @@
     </li>
     <li>
       <div class="xp-head"><span class="logo-tile"><img src="img/web/swiftsift-logo.png" alt="SwiftSift" width="40" height="40"></span>
-        <div><h3>Chief Software Engineer / Consultant</h3><p>SwiftSift, Inc. · Jan 2026 – Present</p></div></div>
+        <div><h3>Chief Software Engineer / Consultant</h3><p>SwiftSift, Inc. · Jan 2026 – Sep 2026</p></div></div>
       <ul>
         <li>Led transfer of application source code, repositories, technical documentation, and engineering ownership from an external vendor to an internal team.</li>
         <li>Reviewed and restructured application code to improve maintainability, security, and scalability; identified and addressed pre-launch vulnerabilities.</li>
-        <li>Partner with founders on system architecture, UI/UX priorities, integrations, and delivery planning.</li>
+        <li>Partnered with founders on system architecture, UI/UX priorities, integrations, and delivery planning.</li>
       </ul>
     </li>
     <li>
@@ -779,7 +787,7 @@
     </li>
     <li>
       <div class="xp-head"><span class="logo-tile logo-tile--wide"><img src="img/web/amazon.png" alt="Amazon" width="78" height="24"></span>
-        <div><h3>Transportation Associate</h3><p>Amazon.com, Inc. — Charlotte, NC · From 2023</p></div></div>
+        <div><h3>Transportation Associate</h3><p>Amazon.com, Inc. — Charlotte, NC · Oct 2019 – Nov 2026</p></div></div>
       <ul><li>Worked in transportation operations; this hands-on experience inspired the TOM Team Scheduling Board for Transportation Associates and Managers.</li></ul>
     </li>
     <li>
@@ -820,6 +828,6 @@
 </div>
 
 <script src="widget.js"></script>
-<script src="js/script.js"></script>
+<script src="js/script.js" onerror="document.documentElement.classList.remove('js')"></script>
 </body>
 </html>

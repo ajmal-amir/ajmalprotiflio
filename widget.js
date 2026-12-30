@@ -5,22 +5,35 @@
 // - Click mic ONCE to start a voice session.
 // - Overlay opens and stays open for the whole session.
 // - Bot speaks, then listens.
-// - If user is silent for 5–8 seconds (does not start speaking), bot asks: "Do you have any other question?"
-// - Continues until user clicks Stop.
+// - If the user stays silent, the bot checks in once, then ends the session.
+// - Otherwise it continues until the user clicks Stop.
 // - Stop closes overlay and returns to normal chat.
 //
 // Requirements:
-// - Best in Chrome/Edge (SpeechRecognition).
+// - Any browser with MediaRecorder (Chrome, Edge, Firefox, Safari/iPhone).
 // - Mic permission must be allowed for your site.
 // - ElevenLabs voice is forced (no browser fallback unless you change FORCE_ELEVENLABS).
 
+// A test page can set window.AJMAL_API_BASE first to use a local backend.
 const API_BASE =
+  window.AJMAL_API_BASE ||
   "https://ajmalamirairecruiterassistant-production-890aa1a4.up.railway.app";
 
 // const API_BASE = "http://localhost:8000";
 
 // Silence window (5–8 seconds). Using 7 seconds default.
 const SILENCE_START_WAIT_MS = 7000;
+
+// How long a pause must last before we treat the question as finished. People
+// thinking in a second language pause mid-sentence, so this is deliberately long.
+const END_OF_SPEECH_MS = 2200;
+
+// Longest single question we record.
+const MAX_RECORDING_MS = 60000;
+
+// Give up after this many failed or silent turns in a row, so a forgotten tab
+// doesn't keep talking (every spoken line uses voice credits).
+const MAX_EMPTY_TURNS = 2;
 
 /* ---------------- Networking ---------------- */
 
@@ -29,20 +42,47 @@ async function postJSON(path, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(90000) : undefined,
   });
 
   if (!res.ok) {
     const t = await res.text();
     console.error("API error:", res.status, t);
 
-    if (path === "/chat") {
-      alert(`API error ${res.status}: ${t}`);
-    }
-
     throw new Error(t);
   }
 
   return res.json();
+}
+
+// Recent messages, sent with each question so "what about AWS?" makes sense.
+// Kept in memory only: it disappears when the page closes.
+const chatHistory = [];
+
+// The server's own wording for limits and outages is friendlier than a generic error.
+function friendlyError(e, fallback) {
+  try {
+    const { detail } = JSON.parse(e.message);
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return "That message is too long for me. Could you shorten it?";
+  } catch (_) {}
+  return fallback;
+}
+
+async function askQuestion(message, mode) {
+  const chat = await postJSON("/chat", { message, mode, history: chatHistory.slice(-6) });
+  chatHistory.push({ role: "user", content: message }, { role: "assistant", content: chat.answer });
+  return chat;
+}
+
+// For job-fit questions, list each requirement with its evidence. It's shown as
+// text only, because a long list is hard to follow when spoken.
+function fitSummary(fit) {
+  if (!fit || fit.length < 2) return "";
+  const labels = { direct: "✓ Yes", related: "≈ Related", not_documented: "– Not documented" };
+  return fit
+    .map((f) => `${labels[f.label]}: ${f.requirement}${f.evidence ? ` (${f.evidence})` : ""}`)
+    .join("\n");
 }
 
 /* ---------------- Siri Overlay Helpers ---------------- */
@@ -81,7 +121,7 @@ function addMsg(bodyEl, who, text) {
   return bubble;
 }
 
-function addTyping(bodyEl, label = "Ajmal AI is typing") {
+function addTyping(bodyEl, label = "Typing") {
   const row = document.createElement("div");
   row.className = "msg-row bot";
 
@@ -149,6 +189,8 @@ async function speakText(text, { bodyForErrors = null } = {}) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const tts = await postJSON("/tts", { text });
+      // Stop may have been clicked while the audio was being made.
+      if (!voiceSessionActive) return false;
       await playElevenLabsAudioAwait(tts.mime, tts.audio_base64);
       return true;
     } catch (e) {
@@ -159,7 +201,7 @@ async function speakText(text, { bodyForErrors = null } = {}) {
           addMsg(
             bodyForErrors,
             "bot",
-            "Ajmal AI: (Voice is temporarily unavailable. Chat continues.)",
+            "My voice isn’t working right now, but we can keep chatting here.",
           );
         }
         if (!FORCE_ELEVENLABS) return true;
@@ -171,211 +213,156 @@ async function speakText(text, { bodyForErrors = null } = {}) {
   return false;
 }
 
-/* ---------------- Speech-to-Text (Mic) ---------------- */
+/* ---------------- Speech-to-Text (record, then /transcribe) ---------------- */
 
-function getSpeechRecognitionCtor() {
-  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+// WHY record instead of using the browser's SpeechRecognition? That engine differs
+// per browser and can't be given hints. Our server uses one strong model for all.
+
+// Chrome and Firefox record WebM; Safari and iPhones record MP4.
+function pickMimeType() {
+  const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+  return types.find((t) => MediaRecorder.isTypeSupported(t)) || "";
 }
 
-async function ensureMicPermission() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    return { ok: false, reason: "getUserMedia_not_supported" };
+// Opens the mic once per session. Must run right after a click: Safari only
+// allows audio to start from a user action.
+async function openMic() {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    return { ok: false, message: "This browser can’t record audio, but you can type your question here." };
   }
-
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  audioCtx.resume().catch(() => {});
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((t) => t.stop());
-    return { ok: true };
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    audioCtx.createMediaStreamSource(stream).connect(analyser);
+    return { ok: true, stream, audioCtx, analyser };
   } catch (e) {
-    return { ok: false, reason: e?.name || "mic_permission_denied" };
+    audioCtx.close();
+    const message =
+      e?.name === "NotFoundError"
+        ? "I can’t find a microphone, but you can type your question here."
+        : "I can’t hear you because the microphone is blocked. Allow it in your browser settings, or type your question here.";
+    return { ok: false, message };
   }
 }
+
+function closeMic(mic) {
+  if (!mic?.ok) return;
+  mic.stream.getTracks().forEach((t) => t.stop());
+  mic.audioCtx.close().catch(() => {});
+}
+
+// Set while recording, so the Done and Stop buttons can end it.
+let activeRecording = null;
 
 /**
- * Listen for ONE user utterance (ROBUST).
- * - Wait up to maxWaitMs for the user to START speaking.
- * - Once speaking begins, keep collecting text.
- * - When silenceMs passes with no new words, stop and return transcript.
- *
- * Robust behavior:
- * - If recognition ends early (common in Chrome), we restart it automatically
- *   until: user speaks OR maxWaitMs expires OR user clicks Stop.
- *
- * NOTE: We do NOT hide the overlay here. We only update status.
+ * Record ONE question. Resolves with a Blob, or null if nobody spoke.
+ * Loudness only decides when to stop; the full recording is always sent, so
+ * quiet first words aren't lost.
  */
-function listenUserUtterance({
-  lang = "en-US",
-  maxWaitMs = SILENCE_START_WAIT_MS,
-  silenceMs = 1200,
-} = {}) {
-  const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+function recordUtterance(mic) {
+  return new Promise((resolve) => {
+    const mimeType = pickMimeType();
+    const rec = new MediaRecorder(mic.stream, mimeType ? { mimeType } : undefined);
+    const parts = [];
+    const samples = new Float32Array(mic.analyser.fftSize);
+    const startedAt = performance.now();
+    let noiseFloor = Infinity;
+    let loudTicks = 0;
+    let heardSpeech = false;
+    let lastLoudAt = 0;
+    let keep = true;
 
-  return new Promise((resolve, reject) => {
-    if (!SpeechRecognitionCtor) {
-      reject(new Error("SpeechRecognition_not_supported"));
-      return;
-    }
+    const stop = (keepAudio) => {
+      if (rec.state === "inactive") return;
+      keep = keepAudio;
+      rec.stop();
+    };
 
+    const timer = setInterval(() => {
+      mic.analyser.getFloatTimeDomainData(samples);
+      const level = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+      const now = performance.now();
+
+      // Compare with the room's own background noise, not a fixed volume, so this
+      // works for quiet speakers and noisy offices alike.
+      noiseFloor = Math.min(noiseFloor * 1.005, Math.max(level, 0.001));
+      if (level > Math.max(0.008, noiseFloor * 3)) {
+        loudTicks += 1;
+        lastLoudAt = now;
+        if (loudTicks >= 3) heardSpeech = true; // ignores single clicks and bumps
+      }
+
+      if (now - startedAt > MAX_RECORDING_MS) stop(true);
+      else if (heardSpeech && now - lastLoudAt > END_OF_SPEECH_MS) stop(true);
+      else if (!heardSpeech && now - startedAt > SILENCE_START_WAIT_MS) stop(false);
+    }, 50);
+
+    rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+    rec.onerror = () => stop(false);
+    rec.onstop = () => {
+      clearInterval(timer);
+      activeRecording = null;
+      setDoneVisible(false);
+      resolve(keep && parts.length ? new Blob(parts, { type: rec.mimeType || mimeType }) : null);
+    };
+
+    activeRecording = { done: () => stop(true), cancel: () => stop(false) };
+    rec.start();
     setSiriStatus("Listening...");
-
-    const deadlineTs = Date.now() + maxWaitMs;
-
-    let transcript = "";
-    let hasHeardSpeech = false;
-
-    let silenceTimer = null;
-
-    const clearSilenceTimer = () => {
-      if (silenceTimer) {
-        clearTimeout(silenceTimer);
-        silenceTimer = null;
-      }
-    };
-
-    const armSilenceTimer = () => {
-      clearSilenceTimer();
-      silenceTimer = setTimeout(() => {
-        cleanupAndResolve();
-      }, silenceMs);
-    };
-
-    let rec = null;
-    let finished = false;
-
-    const stopRecSafe = () => {
-      try {
-        if (rec) rec.stop();
-      } catch (_) {}
-    };
-
-    const cleanupAndResolve = () => {
-      if (finished) return;
-      finished = true;
-      clearSilenceTimer();
-      stopRecSafe();
-      resolve(transcript.trim());
-    };
-
-    const cleanupAndReject = (e) => {
-      if (finished) return;
-      finished = true;
-      clearSilenceTimer();
-      stopRecSafe();
-      reject(e);
-    };
-
-    const startOnce = () => {
-      if (finished) return;
-
-      // If user pressed Stop, end immediately.
-      if (voiceSessionStopRequested || !voiceSessionActive) {
-        cleanupAndResolve();
-        return;
-      }
-
-      // If no speech yet and deadline expired -> return ""
-      if (!hasHeardSpeech && Date.now() >= deadlineTs) {
-        cleanupAndResolve();
-        return;
-      }
-
-      rec = new SpeechRecognitionCtor();
-      rec.lang = lang;
-      rec.interimResults = true;
-      rec.continuous = true;
-
-      rec.onresult = (event) => {
-        let finalText = "";
-
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const res = event.results[i];
-
-          // Only store FINAL recognized text
-          if (res.isFinal) {
-            finalText += res[0].transcript + " ";
-            hasHeardSpeech = true;
-          }
-        }
-
-        if (finalText) {
-          transcript = (transcript + " " + finalText)
-            .replace(/\s+/g, " ")
-            .trim();
-
-          armSilenceTimer();
-        }
-      };
-
-      rec.onerror = (e) => {
-        const errName = e?.error || e?.name || "";
-        const canRetry =
-          !hasHeardSpeech &&
-          Date.now() < deadlineTs &&
-          !voiceSessionStopRequested &&
-          voiceSessionActive &&
-          (errName === "no-speech" ||
-            errName === "aborted" ||
-            errName === "audio-capture");
-
-        if (canRetry) {
-          try {
-            stopRecSafe();
-          } catch (_) {}
-          setTimeout(startOnce, 150);
-          return;
-        }
-
-        cleanupAndReject(e);
-      };
-
-      rec.onend = () => {
-        if (finished) return;
-
-        if (voiceSessionStopRequested || !voiceSessionActive) {
-          cleanupAndResolve();
-          return;
-        }
-
-        // If we've heard speech, keep restarting until silenceTimer ends the utterance.
-        if (hasHeardSpeech) {
-          if (!silenceTimer) armSilenceTimer();
-          setTimeout(startOnce, 120);
-          return;
-        }
-
-        // No speech yet: keep trying until deadline
-        if (Date.now() < deadlineTs) {
-          setTimeout(startOnce, 150);
-          return;
-        }
-
-        cleanupAndResolve(); // deadline passed -> ""
-      };
-
-      try {
-        rec.start();
-      } catch (e) {
-        if (
-          !hasHeardSpeech &&
-          Date.now() < deadlineTs &&
-          !voiceSessionStopRequested &&
-          voiceSessionActive
-        ) {
-          setTimeout(startOnce, 200);
-          return;
-        }
-        cleanupAndReject(e);
-      }
-    };
-
-    startOnce();
+    setDoneVisible(true);
   });
+}
+
+// Returns { text, clear }. clear === false means "ask again, don't answer".
+async function transcribeAudio(blob) {
+  const form = new FormData();
+  form.append("file", blob, "question");
+  const res = await fetch(`${API_BASE}/transcribe`, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined,
+  });
+  if (!res.ok) throw new Error(`transcribe ${res.status}`);
+  return res.json();
+}
+
+function setDoneVisible(visible) {
+  const el = document.getElementById("siri-done");
+  if (el) el.hidden = !visible;
+}
+
+// Shows what was heard, so a mistake can be spotted and corrected.
+function setHeard(text) {
+  const box = document.getElementById("siri-heard");
+  const line = document.getElementById("siri-heard-text");
+  if (!box || !line) return;
+  line.textContent = text ? `“${text}”` : "";
+  box.hidden = !text;
 }
 
 /* ---------------- Voice Session Loop ---------------- */
 
 let voiceSessionActive = false;
 let voiceSessionStopRequested = false;
+
+// Each session gets a number. If the user stops and quickly restarts, the old
+// loop sees a newer number and exits instead of running alongside the new one.
+let voiceRunId = 0;
+
+function endVoiceSession() {
+  voiceSessionStopRequested = true;
+  voiceSessionActive = false;
+  if (activeRecording) activeRecording.cancel();
+  stopOverlayLock();
+  stopAllAudio();
+  setHeard("");
+  hideSiriOverlay();
+}
 
 /* ---- Overlay lock: keep overlay forced open during voice session ---- */
 
@@ -400,119 +387,93 @@ function stopOverlayLock() {
   }
 }
 
-async function runVoiceSession({ body, mode } = {}) {
+async function runVoiceSession({ body } = {}) {
+  const runId = ++voiceRunId;
   voiceSessionActive = true;
   voiceSessionStopRequested = false;
+  const live = () => runId === voiceRunId && voiceSessionActive && !voiceSessionStopRequested;
 
   // Overlay stays open for the whole session (no closing/reopening)
   showSiriOverlay("Starting...");
+  setHeard("");
   startOverlayLock();
 
-  // Optional greet
-  await speakText(
-    "Hi. You can ask me questions about Ajmal’s projects, skills, or experience.",
-    { bodyForErrors: body },
-  );
+  const mic = await openMic();
+  let closing = "";
 
-  while (voiceSessionActive && !voiceSessionStopRequested) {
-    const permission = await ensureMicPermission();
-    if (!permission.ok) {
-      addMsg(
-        body,
-        "bot",
-        `Ajmal AI: Microphone permission blocked (${permission.reason}). Please allow mic access.`,
-      );
-      await speakText(
-        "Microphone permission is blocked. Please allow microphone access in your browser settings.",
-        {
-          bodyForErrors: body,
-        },
-      );
-      break;
+  if (!mic.ok) {
+    closing = mic.message;
+  } else if (live()) {
+    await speakText("Hey, thanks for stopping by! What would you like to know about my work?", {
+      bodyForErrors: body,
+    });
+  }
+
+  let emptyTurns = 0;
+  while (mic.ok && live()) {
+    // Listen, then turn the recording into text
+    let heard = { text: "", clear: false };
+    let failed = false;
+    const audio = await recordUtterance(mic);
+    if (!live()) break;
+    if (audio) {
+      setSiriStatus("Got it, one second...");
+      try {
+        heard = await transcribeAudio(audio);
+      } catch (e) {
+        console.error("Transcription failed:", e);
+        failed = true;
+      }
+      if (!live()) break;
     }
+    setHeard(heard.text);
 
-    // Listen for user question (robust)
-    let spoken = "";
-    try {
-      spoken = await listenUserUtterance({
-        lang: "en-US",
-        maxWaitMs: SILENCE_START_WAIT_MS, // 7s to START speaking
-        silenceMs: 1200,
-      });
-    } catch (e) {
-      console.error("Speech recognition failed:", e);
-      addMsg(
-        body,
-        "bot",
-        "Ajmal AI: (Voice input failed. Please try again or type your question.)",
-      );
-      await speakText(
-        "Voice input failed. Please try again or type your question.",
-        { bodyForErrors: body },
-      );
+    // Never answer a guess: if we're unsure what was said, ask again.
+    if (!heard.clear) {
+      emptyTurns += 1;
+      if (emptyTurns >= MAX_EMPTY_TURNS) {
+        closing = failed
+          ? "I’m having trouble with voice right now. You can type your question here instead."
+          : "I’ll stop listening for now. Tap the mic whenever you’re ready, or just type here.";
+        break;
+      }
+      const again = failed
+        ? "Sorry, something went wrong on my end. Could you say that again?"
+        : audio
+          ? "Sorry, I didn’t quite catch that. Could you say it again?"
+          : "I’m still here. Is there anything else you’d like to know?";
+      addMsg(body, "bot", again);
+      await speakText(again, { bodyForErrors: body });
       continue;
     }
 
-    if (voiceSessionStopRequested) break;
-
-    // If silent for 5–8 seconds (no speech started)
-    if (!spoken) {
-      const nudge = "Do you have any other question?";
-      addMsg(body, "bot", `Ajmal AI: ${nudge}`);
-      await speakText(nudge, { bodyForErrors: body });
-      continue;
-    }
-
-    // Show user's spoken question in chat
-    addMsg(body, "user", `You: ${spoken}`);
+    emptyTurns = 0;
+    addMsg(body, "user", heard.text);
 
     // Call /chat
     setSiriStatus("Thinking...");
-    const typingRow = addTyping(body, "Ajmal AI is thinking");
-
+    const typingRow = addTyping(body, "Thinking");
+    let reply;
+    let fit = "";
     try {
-      const chat = await postJSON("/chat", {
-        message: spoken,
-        mode: mode.value,
-      });
-      typingRow.remove();
-
-      addMsg(body, "bot", `Ajmal AI: ${chat.answer}`);
-
-      // Speak answer (overlay stays open)
-      await speakText(chat.answer, { bodyForErrors: body });
-
-      setSiriStatus("Listening...");
+      // Spoken answers are always short; long ones are hard to follow by ear.
+      const chat = await askQuestion(heard.text, "short");
+      reply = chat.answer;
+      fit = fitSummary(chat.fit);
     } catch (e) {
-      typingRow.remove();
       console.error(e);
-      addMsg(
-        body,
-        "bot",
-        "Ajmal AI: Sorry — I had trouble answering that. Please try again.",
-      );
-      await speakText(
-        "Sorry, I had trouble answering that. Please try again.",
-        { bodyForErrors: body },
-      );
-      setSiriStatus("Listening...");
-      continue;
+      reply = friendlyError(e, "Sorry, I lost my train of thought there. Could you ask me that again?");
     }
+    typingRow.remove();
+    addMsg(body, "bot", reply);
+    if (fit) addMsg(body, "bot", fit);
+    if (live()) await speakText(reply, { bodyForErrors: body });
   }
 
-  // Session end cleanup (ONLY now we close overlay)
-  stopOverlayLock();
-  stopAllAudio();
-  hideSiriOverlay();
-
-  voiceSessionActive = false;
-  voiceSessionStopRequested = false;
-
-  addMsg(
-    body,
-    "bot",
-    "Ajmal AI: Voice session ended. You can continue typing here.",
-  );
+  closeMic(mic);
+  if (runId !== voiceRunId) return; // a newer session owns the overlay now
+  endVoiceSession();
+  if (closing) addMsg(body, "bot", closing);
 }
 
 /* ---------------- Main Mount ---------------- */
@@ -548,7 +509,7 @@ function mount() {
   <div class="body" id="ajmal-body" role="log" aria-live="polite"></div>
 
   <div class="footer">
-    <input id="ajmal-input" aria-label="Your question" placeholder="Ask about my projects, skills, or experience..." />
+    <input id="ajmal-input" maxlength="8000" aria-label="Your question" placeholder="Ask about my projects, skills, or experience..." />
     <button id="ajmal-send" type="button">Send</button>
     <button id="ajmal-mic" type="button" title="Talk (voice session)" aria-label="Start voice conversation">🎙</button>
   </div>
@@ -567,7 +528,12 @@ function mount() {
         <div class="orb-ring"></div>
         <div class="orb-ring"></div>
       </div>
-      <div id="siri-status">Listening...</div>
+      <div id="siri-status" role="status">Listening...</div>
+      <div id="siri-heard" hidden>
+        <span id="siri-heard-text"></span>
+        <button id="siri-edit" type="button">Not right? Edit it</button>
+      </div>
+      <button id="siri-done" type="button" hidden>Done speaking</button>
       <button id="siri-stop">Stop</button>
     </div>
   `;
@@ -585,7 +551,7 @@ function mount() {
   addMsg(
     body,
     "bot",
-    "Hi! Ask me anything about Ajmal’s projects, skills, or experience.",
+    "Hey, thanks for stopping by! What would you like to know about my work?",
   );
 
   // Normal typed chat (DOES NOT open overlay)
@@ -593,17 +559,19 @@ function mount() {
     const msg = input.value.trim();
     if (!msg) return;
 
-    addMsg(body, "user", `You: ${msg}`);
+    addMsg(body, "user", msg);
     input.value = "";
     // Analytics: counts that a question was asked, never what was asked
     if (window.aaTrack) window.aaTrack("chatbot_message", { mode: mode.value });
 
-    const typingRow = addTyping(body, "Ajmal AI is typing");
+    const typingRow = addTyping(body, "Typing");
     try {
-      const chat = await postJSON("/chat", { message: msg, mode: mode.value });
+      const chat = await askQuestion(msg, mode.value);
       typingRow.remove();
 
-      addMsg(body, "bot", `Ajmal AI: ${chat.answer}`);
+      addMsg(body, "bot", chat.answer);
+      const fit = fitSummary(chat.fit);
+      if (fit) addMsg(body, "bot", fit);
 
       // Keep typed chat as chat only (overlay/voice session only starts on mic click)
     } catch (e) {
@@ -611,7 +579,7 @@ function mount() {
       addMsg(
         body,
         "bot",
-        "Ajmal AI: Sorry — something went wrong. Please try again.",
+        friendlyError(e, "Sorry, something went wrong on my end. Could you try that again?"),
       );
       console.error(e);
     }
@@ -646,11 +614,7 @@ function mount() {
 
   function minimizeBot() {
     // If voice session is active, stop it so overlay doesn’t stay open
-    voiceSessionStopRequested = true;
-    voiceSessionActive = false;
-    stopOverlayLock();
-    stopAllAudio();
-    hideSiriOverlay();
+    endVoiceSession();
 
     bot.classList.add("minimized");
     setCloseButtonOpenMode(true);
@@ -689,16 +653,25 @@ function mount() {
   // Mic click starts session (ONLY here overlay opens)
   mic.addEventListener("click", async () => {
     if (voiceSessionActive) return;
-    await runVoiceSession({ body, mode });
+    await runVoiceSession({ body });
   });
 
-  // Stop ends session (overlay closes only here)
+  // "Done speaking" sends the question without waiting for the pause
+  document.getElementById("siri-done").addEventListener("click", () => {
+    if (activeRecording) activeRecording.done();
+  });
+
+  // Edit: leave voice mode with the heard text ready to correct and resend
+  document.getElementById("siri-edit").addEventListener("click", () => {
+    const text = document.getElementById("siri-heard-text").textContent.slice(1, -1);
+    endVoiceSession();
+    input.value = text;
+    input.focus();
+  });
+
+  // Stop ends session
   stopBtn.addEventListener("click", () => {
-    voiceSessionStopRequested = true;
-    voiceSessionActive = false;
-    stopOverlayLock();
-    stopAllAudio();
-    hideSiriOverlay();
+    endVoiceSession();
   });
 }
 

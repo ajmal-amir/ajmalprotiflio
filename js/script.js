@@ -105,6 +105,8 @@ document.addEventListener("click", (e) => {
 });
 
 /* ---------------- Reveal on scroll ---------------- */
+window.__siteScriptReady = true; // tells the safety net in <head> this script loaded
+
 (function reveal() {
   const els = document.querySelectorAll(".reveal");
   if (!("IntersectionObserver" in window) || prefersReducedMotion) {
