@@ -186,6 +186,9 @@ function openDetail(key, opener) {
   const tpl = document.getElementById(`detail-${key}`);
   if (!tpl || !detailDialog || !detailBody) return;
   detailBody.replaceChildren(tpl.content.cloneNode(true));
+  // Screen readers announce the dialog by the title of whatever is open.
+  const title = detailBody.querySelector("h2");
+  detailDialog.setAttribute("aria-label", title ? title.textContent : "Details");
   detailBody.scrollTop = 0;
   detailReturnFocus = opener || document.activeElement;
   if (typeof detailDialog.showModal === "function") {

@@ -607,6 +607,7 @@ function mount() {
   function openBot({ focus = true } = {}) {
     if (bot.classList.contains("minimized") && window.aaTrack) window.aaTrack("chatbot_open");
     bot.classList.remove("minimized");
+    markGreeted(); // they know the chat exists, so don't pop it up later
     setCloseButtonOpenMode(false);
     body.scrollTop = body.scrollHeight;
     if (focus) input.focus({ preventScroll: true });
@@ -635,6 +636,109 @@ function mount() {
     if (e.target.closest("#ajmal-close")) return;
     if (bot.classList.contains("minimized")) openBot();
   });
+
+  /* ---- Greet visitors who reach the end of the page ---- */
+
+  // WHY text and not voice? Browsers block sound and the microphone until the
+  // visitor clicks, so the greeting offers a button that starts the voice chat.
+  const GREETED_KEY = "ajmalGreeted";
+  let autoOpened = false; // open because of scrolling, and not used yet
+
+  function alreadyGreeted() {
+    try {
+      return sessionStorage.getItem(GREETED_KEY) === "1";
+    } catch (_) {
+      return false; // storage can be blocked; the greeting still runs once per page
+    }
+  }
+
+  function markGreeted() {
+    try {
+      sessionStorage.setItem(GREETED_KEY, "1");
+    } catch (_) {}
+  }
+
+  // Never interrupt someone who is typing or reading a pop-up.
+  function visitorIsBusy() {
+    const el = document.activeElement;
+    return (
+      (el && el.matches("input, textarea, select")) ||
+      document.querySelector("dialog[open], .modal:not([hidden])") !== null
+    );
+  }
+
+  function greetAtEnd() {
+    markGreeted();
+    autoOpened = true;
+    if (window.aaTrack) window.aaTrack("chatbot_auto_open");
+    bot.classList.add("greeting"); // shorter on phones, so the page stays visible
+    // The usual first line would repeat this greeting, so this one replaces it.
+    body.textContent = "";
+    openBot({ focus: false }); // taking focus would open the phone keyboard
+    const typingRow = addTyping(body, "Typing");
+    setTimeout(() => {
+      typingRow.remove();
+      const hello = "Thanks for taking the time to look through my work! Do you have any questions for me?";
+      addMsg(body, "bot", hello);
+      chatHistory.push({ role: "assistant", content: hello });
+      const talk = document.createElement("button");
+      talk.type = "button";
+      talk.className = "talk-btn";
+      talk.textContent = "🎙 Talk with me";
+      talk.addEventListener("click", () => mic.click());
+      body.appendChild(talk);
+      body.scrollTop = body.scrollHeight;
+    }, 1100);
+  }
+
+  // Any real use of the chat means it should no longer hide itself.
+  // WHY "click" and not "pointerdown"? This changes the chat's height, and doing
+  // that mid-press would move the button away before the click lands.
+  bot.addEventListener("click", () => {
+    autoOpened = false;
+    bot.classList.remove("greeting");
+  });
+  input.addEventListener("focus", () => {
+    autoOpened = false;
+    bot.classList.remove("greeting");
+  });
+
+  // Reaching for the contact form? Get out of the way.
+  document.addEventListener("focusin", (e) => {
+    if (autoOpened && !bot.contains(e.target) && e.target.matches("input, textarea, select")) {
+      autoOpened = false;
+      bot.classList.remove("greeting");
+      minimizeBot();
+    }
+  });
+
+  const endOfPage = document.getElementById("contact");
+  if (endOfPage && "IntersectionObserver" in window && !alreadyGreeted()) {
+    let timer = null;
+    const attempt = () => {
+      // They've already used or opened the chat: nothing to offer.
+      if (alreadyGreeted() || !bot.classList.contains("minimized")) return stopWatching();
+      if (visitorIsBusy()) {
+        timer = setTimeout(attempt, 3000);
+        return;
+      }
+      stopWatching();
+      greetAtEnd();
+    };
+    const watcher = new IntersectionObserver(
+      ([entry]) => {
+        clearTimeout(timer);
+        // A short pause, so scrolling straight past doesn't trigger it.
+        if (entry.isIntersecting) timer = setTimeout(attempt, 1200);
+      },
+      { rootMargin: "0px 0px -25% 0px" },
+    );
+    const stopWatching = () => {
+      clearTimeout(timer);
+      watcher.disconnect();
+    };
+    watcher.observe(endOfPage);
+  }
 
   // Public hooks for page buttons ("Ajmal Amir AI Bot", "Try it live")
   window.AjmalBot = { open: openBot, close: minimizeBot };

@@ -543,8 +543,10 @@
           </div>
 
           <!-- Honeypot (bots fill this; humans never see it) -->
-          <input type="text" name="company" id="company" autocomplete="off" tabindex="-1" aria-hidden="true"
-                 style="position:absolute; left:-10000px; top:auto; width:1px; height:1px; overflow:hidden;">
+          <div aria-hidden="true" style="position:absolute; left:-10000px; top:auto; width:1px; height:1px; overflow:hidden;">
+            <label for="company">Company (leave this empty)</label>
+            <input type="text" name="company" id="company" autocomplete="off" tabindex="-1">
+          </div>
 
           <!-- Hidden timestamp to block instant bot submits -->
           <input type="hidden" name="form_ts" id="form_ts">
@@ -586,7 +588,7 @@
 </footer>
 
 <!-- ============ DETAIL DIALOG (projects / services / experience) ============ -->
-<dialog class="detail-dialog" id="detailDialog" aria-labelledby="detailTitle">
+<dialog class="detail-dialog" id="detailDialog" aria-label="Details">
   <button type="button" class="detail-dialog__close" data-dialog-close aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
   <div class="detail-dialog__body" id="detailBody"></div>
 </dialog>
@@ -594,7 +596,7 @@
 <!-- Detail content templates -->
 <template id="detail-swiftsift">
   <p class="eyebrow">Featured Project · Mobile</p>
-  <h2 id="detailTitle">SwiftSift Mobile</h2>
+  <h2>SwiftSift Mobile</h2>
   <p>SwiftSift is a group-planning mobile app that helps friends decide what to do together, combining group chat, local discovery, and location-based recommendations in one place.</p>
   <h3>My role — Chief Software Engineer / Consultant (Jan 2026 – Sep 2026)</h3>
   <ul>
@@ -611,7 +613,7 @@
 
 <template id="detail-showmearound">
   <p class="eyebrow">Featured Project · AI</p>
-  <h2 id="detailTitle">Show Me Around — AI Travel Assistant</h2>
+  <h2>Show Me Around — AI Travel Assistant</h2>
   <p>An AI-powered travel and local discovery app that recommends activities and attractions through natural-language conversation.</p>
   <ul>
     <li>Built a Python/FastAPI REST backend with activity discovery, geolocation, and persistent user preferences.</li>
@@ -626,7 +628,7 @@
 
 <template id="detail-caca">
   <p class="eyebrow">Featured Project · Web</p>
-  <h2 id="detailTitle">CACA Community Platform</h2>
+  <h2>CACA Community Platform</h2>
   <p>Built pro bono for the Charlotte Afghans Community Association: a full-stack, multilingual community platform for services, announcements, events, membership, volunteer registration, fundraising, and administration.</p>
   <ul>
     <li>Built and deployed with Node.js, Express, MongoDB Atlas, and EJS, hosted on Railway, with responsive interfaces.</li>
@@ -642,7 +644,7 @@
 
 <template id="detail-tom">
   <p class="eyebrow">Project</p>
-  <h2 id="detailTitle">TOM Team Scheduling Board</h2>
+  <h2>TOM Team Scheduling Board</h2>
   <p>A scheduling platform for Amazon Transportation Associates and Managers, built with Node.js, Express, MongoDB, and EJS. Features manual and automated task assignment, blueprint integration, and qualification-based scheduling to streamline operations.</p>
   <ul><li>Secure login, task assignment, shift-scheduling rules, and API-backed operational workflows for web and mobile.</li></ul>
   <ul class="chips"><li>Node.js</li><li>Express</li><li>MongoDB</li><li>EJS</li><li>REST APIs</li></ul>
@@ -653,7 +655,7 @@
 
 <template id="detail-marketiq">
   <p class="eyebrow">Project</p>
-  <h2 id="detailTitle">StockMarketIQ</h2>
+  <h2>StockMarketIQ</h2>
   <p>An AI-powered stock prediction and analysis platform developed with Streamlit, Python, and scikit-learn. Provides predictive modeling, market trend analysis, and interactive data visualizations for informed investment decisions.</p>
   <ul class="chips"><li>Python</li><li>Streamlit</li><li>scikit-learn</li><li>Data visualization</li></ul>
   <div class="detail-actions">
@@ -663,7 +665,7 @@
 
 <template id="detail-linkuplegends">
   <p class="eyebrow">Project</p>
-  <h2 id="detailTitle">LinkUpLegends</h2>
+  <h2>LinkUpLegends</h2>
   <p>An event management web app enabling users to create, discover, and manage events with RSVP tracking and Google Maps integration. Developed using Node.js, HTML/CSS, and MongoDB with a responsive, user-friendly design.</p>
   <ul class="chips"><li>Node.js</li><li>MongoDB</li><li>HTML/CSS</li><li>Google Maps</li></ul>
   <div class="detail-actions">
@@ -673,7 +675,7 @@
 
 <template id="detail-airecruiter">
   <p class="eyebrow">Project · Live on this site</p>
-  <h2 id="detailTitle">AI Recruiter Assistant</h2>
+  <h2>AI Recruiter Assistant</h2>
   <p>An AI-powered voice and chat assistant designed to help recruiters instantly learn about my skills, experience, and projects. The system uses Retrieval-Augmented Generation (RAG), vector search with FAISS, and LLM-based responses to answer questions from a knowledge base containing résumé data, project descriptions, and professional links.</p>
   <p>The assistant supports real-time voice conversation, intelligent context retrieval, and a modern chatbot interface embedded directly into this portfolio, so recruiters can ask questions naturally instead of reading a static résumé.</p>
   <ul class="chips"><li>RAG</li><li>FAISS</li><li>LLM</li><li>Speech recognition</li><li>Text-to-speech</li><li>Railway</li></ul>
@@ -685,21 +687,21 @@
 
 <template id="detail-bugseverity">
   <p class="eyebrow">Project · NLP</p>
-  <h2 id="detailTitle">Bug Severity Classification</h2>
+  <h2>Bug Severity Classification</h2>
   <p>Built an NLP classification pipeline to categorize software issues by severity, covering preprocessing, model fine-tuning, and evaluation.</p>
   <ul class="chips"><li>Python</li><li>DistilBERT</li><li>Hugging Face</li><li>scikit-learn</li></ul>
 </template>
 
 <template id="detail-dental">
   <p class="eyebrow">Project · Databases</p>
-  <h2 id="detailTitle">Dental Clinic Management System</h2>
+  <h2>Dental Clinic Management System</h2>
   <p>Designed normalized relational schemas, optimized queries with indexing, and automated workflows using stored procedures and triggers.</p>
   <ul class="chips"><li>SQL</li><li>MySQL</li><li>Stored procedures</li><li>Triggers</li><li>Indexing</li></ul>
 </template>
 
 <template id="detail-svc-software">
   <p class="eyebrow">Service</p>
-  <h2 id="detailTitle">Software Development</h2>
+  <h2>Software Development</h2>
   <h3>Full-Stack Development</h3>
   <p>End-to-end development of web and mobile applications using modern frameworks and technologies like Node.js, React, React Native, and Swift — from concept to deployment.</p>
   <h3>Web &amp; UI/UX Design</h3>
@@ -711,7 +713,7 @@
 
 <template id="detail-svc-ai">
   <p class="eyebrow">Service</p>
-  <h2 id="detailTitle">AI &amp; Machine Learning</h2>
+  <h2>AI &amp; Machine Learning</h2>
   <h3>AI &amp; Machine Learning Solutions</h3>
   <p>Develop intelligent applications using machine learning models, data analysis tools, and AI frameworks like scikit-learn, LangChain, and LLaMA.</p>
   <h3>RAG &amp; LLM Assistants</h3>
@@ -721,7 +723,7 @@
 
 <template id="detail-svc-cloud">
   <p class="eyebrow">Service</p>
-  <h2 id="detailTitle">Cloud &amp; DevOps</h2>
+  <h2>Cloud &amp; DevOps</h2>
   <h3>Software Architecture &amp; Cloud Solutions</h3>
   <p>Architect scalable, secure, and high-performance systems, leveraging cloud platforms like Microsoft Azure for deployment and integration.</p>
   <h3>Database Design &amp; Administration</h3>
@@ -733,7 +735,7 @@
 
 <template id="detail-svc-consulting">
   <p class="eyebrow">Service</p>
-  <h2 id="detailTitle">Technical Consulting</h2>
+  <h2>Technical Consulting</h2>
   <h3>Code &amp; Architecture Review</h3>
   <p>Codebase reviews for maintainability, security, and scalability, including vendor-to-in-house handoffs of repositories, documentation, and engineering ownership.</p>
   <h3>Technical Documentation &amp; Training</h3>
@@ -743,7 +745,7 @@
 
 <template id="detail-experience-full">
   <p class="eyebrow">Professional Experience</p>
-  <h2 id="detailTitle">Full Experience</h2>
+  <h2>Full Experience</h2>
   <ol class="xp-list">
     <li>
       <div class="xp-head"><span class="logo-tile"><picture><source srcset="img/wellsfargo_logo.avif" type="image/avif"><img src="img/web/wellsfargo.png" alt="Wells Fargo" width="40" height="40"></picture></span>

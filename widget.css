@@ -371,3 +371,30 @@
 }
 /* display rules above would otherwise override the hidden attribute */
 #siri-heard[hidden], #siri-done[hidden] { display: none; }
+
+/* Greeting shown when a visitor reaches the end of the page */
+.talk-btn {
+  display: block;
+  margin: 8px 0 4px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00e5ff, #1ac8ff);
+  color: #00121c;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.talk-btn:hover { box-shadow: 0 0 16px rgba(0, 229, 255, 0.45); }
+#ajmal-bot.greeting .body { height: 190px; }
+@media (prefers-reduced-motion: no-preference) {
+  #ajmal-bot.greeting { animation: greetIn 0.35s ease-out; }
+}
+@keyframes greetIn {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 560px) {
+  #ajmal-bot.greeting .body { height: 150px; }
+}
